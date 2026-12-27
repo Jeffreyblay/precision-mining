@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nsuaem Terrain</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #cfd8d6; color: #1d2b28; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; }
+  .panel { position: absolute; box-sizing: border-box; padding: 14px 16px; background: #f7f8f5ee; border-radius: 6px; }
+  .panel[hidden] { display: none; }
+  #panel { top: 16px; left: 16px; width: 262px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  #results { position: absolute; top: 16px; right: 16px; width: 250px; display: grid; gap: 10px; }
+  #results .panel { position: static; }
+  #profilePanel { left: 294px; right: 16px; bottom: 16px; background: #ffffff; }
+  header { display: flex; align-items: center; gap: 14px; }
+  header h2 { margin: 0; font-size: 15px; }
+  header .spacer { flex: 1; }
+  button { padding: 3px 10px; border: 1px solid #aab5b1; border-radius: 4px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+  button:hover { background: #e6ece9; }
+  fieldset { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+  fieldset label { justify-content: start; gap: 6px; margin: 0; }
+  fieldset input { width: auto; margin: 0; }
+  #hint { margin: 6px 0 0; color: #51605c; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin: 10px 0 0; }
+  dt { color: #51605c; }
+  dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .key { display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; }
+  .key.bare { background: #257de0; }
+  .key.srtm { background: #f47230; }
+  #profileChart { position: relative; margin-top: 8px; }
+  #profileChart svg { display: block; }
+  #profileChart text { fill: #666; font-size: 12px; }
+  .grid { stroke: #e6e8e7; }
+  .hairline { stroke: #8b9592; }
+  .line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+  .line.bare { stroke: #257de0; }
+  .line.srtm { stroke: #f47230; }
+  .dot { stroke: #fff; stroke-width: 2; }
+  .dot.bare { fill: #257de0; }
+  .dot.srtm { fill: #f47230; }
+  .tip { position: absolute; top: 4px; padding: 6px 10px; border: 1px solid #d5dad8; border-radius: 4px; background: #fff; font-size: 13px; white-space: nowrap; pointer-events: none; }
+  h1 { margin: 0 0 2px; font-size: 17px; }
+  p { margin: 0 0 12px; }
+  label { display: flex; justify-content: space-between; margin-top: 10px; }
+  select { width: 100%; margin-top: 4px; padding: 4px; font: inherit; }
+  #credit { margin: 6px 0 0; font-size: 11px; }
+  #legend { margin-top: 6px; font-size: 12px; }
+  .gradient { height: 8px; border-radius: 2px; }
+  .ends { display: flex; justify-content: space-between; margin-top: 2px; }
+  .swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1px solid #aab5b1; box-sizing: border-box; vertical-align: -1px; }
+  #resetView { margin-bottom: 10px; }
+  .buttons { display: flex; gap: 8px; margin: 10px 0 6px; }
+  #sitesList { display: grid; gap: 4px; margin-top: 6px; }
+  #sitesList button { text-align: left; font-size: 12px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; }
+  .check { justify-content: start; gap: 6px; }
+  .note { margin: 4px 0 0; font-size: 12px; color: #51605c; }
+  input[type="range"] { width: 100%; margin: 4px 0 0; accent-color: #26544a; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="panel" class="panel">
+  <h1>Nsuaem terrain</h1>
+  <p id="info">Loading…</p>
+  <button id="resetView">Reset view</button>
+  <fieldset>
+    <label><input type="radio" name="mode" value="point" checked> Inspect point</label>
+    <label><input type="radio" name="mode" value="profile"> Draw profile</label>
+    <label><input type="radio" name="mode" value="runoff"> Trace runoff</label>
+  </fieldset>
+  <p id="hint"></p>
+  <details id="storm">
+    <summary>Rainstorm</summary>
+    <label for="rainRate">Rainfall <output id="rainRateValue"></output></label>
+    <input id="rainRate" type="range" min="5" max="120" step="5" value="40">
+    <label for="rainHours">Lasting <output id="rainHoursValue"></output></label>
+    <input id="rainHours" type="range" min="1" max="12" step="1" value="3">
+    <label for="rainSoak">Soaks into the ground <output id="rainSoakValue"></output></label>
+    <input id="rainSoak" type="range" min="0" max="90" step="5" value="40">
+    <div class="buttons"><button id="stormRun">Start storm</button><button id="stormReset">Reset</button></div>
+    <p id="stormStatus" class="note"></p>
+    <label class="check"><input id="stormPeak" type="checkbox"> Show deepest water reached</label>
+    <p class="note">Made-up rain, not a forecast. Rivers flowing in from outside the map are not included.</p>
+  </details>
+  <label for="surface">Surface</label>
+  <select id="surface">
+    <option value="bare">Bare ground (FABDEM)</option>
+    <option value="srtm">With canopy (SRTM)</option>
+  </select>
+  <label for="colorBy">Colour by</label>
+  <select id="colorBy">
+    <option value="elevation">Elevation</option>
+    <option value="slope">Ground slope</option>
+  </select>
+  <div id="legend"></div>
+  <label class="check"><input id="streams" type="checkbox" checked> Show streams</label>
+  <label for="streamArea">Streams draining at least <output id="streamAreaValue"></output></label>
+  <input id="streamArea" type="range" min="0.5" max="10" step="0.5" value="1">
+  <label class="check"><input id="flood" type="checkbox"> Show flood-prone ground</label>
+  <label for="floodHeight">Height above stream <output id="floodHeightValue"></output></label>
+  <input id="floodHeight" type="range" min="1" max="10" step="1" value="3">
+  <p id="floodArea" class="note"></p>
+  <label for="contours">Contours</label>
+  <select id="contours">
+    <option value="0">None</option>
+    <option value="5">Every 5 m (bold 25 m)</option>
+    <option value="10">Every 10 m (bold 50 m)</option>
+    <option value="20">Every 20 m (bold 100 m)</option>
+  </select>
+  <details id="siteFinder">
+    <summary>Site finder</summary>
+    <label class="check"><input id="sites" type="checkbox" checked> Highlight matching ground</label>
+    <label for="maxSlope">Slope at most <output id="maxSlopeValue"></output></label>
+    <input id="maxSlope" type="range" min="1" max="25" step="1" value="5">
+    <label for="minAbove">Above stream at least <output id="minAboveValue"></output></label>
+    <input id="minAbove" type="range" min="0" max="50" step="1" value="10">
+    <label for="minDistance">From a stream at least <output id="minDistanceValue"></output></label>
+    <input id="minDistance" type="range" min="0" max="1500" step="50" value="500">
+    <p id="sitesSummary" class="note"></p>
+    <div id="sitesList"></div>
+    <p class="note">Terrain rules only. Says nothing about gold, land rights, homes, farms or forest reserves.</p>
+  </details>
+  <details open>
+    <summary>Height and sun</summary>
+  <label for="exaggeration">Height exaggeration <output id="exaggerationValue"></output></label>
+  <input id="exaggeration" type="range" min="1" max="10" step="0.5" value="3">
+  <label for="sunDirection">Sun direction <output id="sunDirectionValue"></output></label>
+  <input id="sunDirection" type="range" min="0" max="360" step="5" value="315">
+  <label for="sunHeight">Sun height <output id="sunHeightValue"></output></label>
+  <input id="sunHeight" type="range" min="5" max="90" step="5" value="35">
+  </details>
+  <details>
+    <summary>Data credits</summary>
+  <p id="credit">FABDEM V1-2, University of Bristol and Fathom, CC BY-NC-SA 4.0. Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. SRTM: NASA/USGS. Satellite images: contains modified Copernicus Sentinel data 2024 and 2026.</p>
+  </details>
+</div>
+<div id="results">
+<section id="pointPanel" class="panel" hidden>
+  <header><h2>Point</h2><span class="spacer"></span><button id="closePoint">Close</button></header>
+  <dl>
+    <dt>Lat, lon</dt><dd id="pointCoordinates"></dd>
+    <dt>Bare ground</dt><dd id="pointBare"></dd>
+    <dt>With canopy</dt><dd id="pointSrtm"></dd>
+    <dt>Difference</dt><dd id="pointDifference"></dd>
+    <dt>Ground slope</dt><dd id="pointSlope"></dd>
+    <dt>Downhill to</dt><dd id="pointFacing"></dd>
+    <dt>Above stream</dt><dd id="pointAbove"></dd>
+    <dt>To a stream</dt><dd id="pointDistance"></dd>
+    <dt>Storm water</dt><dd id="pointWater"></dd>
+  </dl>
+</section>
+<section id="runoffPanel" class="panel" hidden>
+  <header><h2>Runoff</h2><span class="spacer"></span><button id="closeRunoff">Close</button></header>
+  <dl>
+    <dt>To first stream</dt><dd id="runoffStream"></dd>
+    <dt>To map edge</dt><dd id="runoffEdge"></dd>
+    <dt>Drop to edge</dt><dd id="runoffDrop"></dd>
+    <dt>Drains into start</dt><dd id="runoffStart"></dd>
+    <dt>Drains out at edge</dt><dd id="runoffEnd"></dd>
+  </dl>
+  <p class="note">Estimated from 30 m terrain. Ditches, dams and pits are not included.</p>
+</section>
+</div>
+<section id="profilePanel" class="panel" hidden>
+  <header>
+    <h2>Elevation profile</h2>
+    <span id="profileSummary"></span>
+    <span class="spacer"></span>
+    <span><i class="key bare"></i>Bare ground</span>
+    <span><i class="key srtm"></i>With canopy</span>
+    <button id="downloadProfile">Download CSV</button>
+    <button id="closeProfile">Close</button>
+  </header>
+  <div id="profileChart"></div>
+</section>
+<script type="module" src="main.js"></script>
+</body>
+</html>
