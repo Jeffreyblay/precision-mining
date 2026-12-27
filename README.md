@@ -4,11 +4,13 @@ An interactive 3D map for exploring terrain, water and small-scale mining around
 
 You can inspect any point, trace where runoff goes, find ground that meets site rules, compare satellite images from 2024 and 2026, and simulate a rainstorm flooding the valleys.
 
+**[Open the live map](https://jeffreyblay.github.io/precision-mining/)**
+
 ![Simulated flood water flowing through the valleys](docs/flood.png)
 
 > **For exploration and screening only.** The results are estimates from 30 m elevation data. They are not a flood forecast, an engineering survey, or evidence that any site is legal, illegal, safe or suitable for mining.
 
-## Quick start
+## Run it on your own computer
 
 You need Python 3 and an internet connection (Three.js loads from a CDN). The prepared map data is included, so there is nothing to install or build.
 
@@ -170,6 +172,10 @@ Step 1 can be skipped, because its results are included. To repeat it, get tiles
 To add another satellite date, edit `SCENES` in `scripts/prepare_imagery.py` and run step 4 again.
 
 Built with Python 3.12, rasterio 1.5, NumPy 2.5, SciPy 1.18 and Three.js 0.188.
+
+## Publishing
+
+The site is the `web/` folder, with no server-side code. Every push to `main` publishes it to GitHub Pages through `.github/workflows/pages.yml`.
 
 ## Project layout
 
