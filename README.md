@@ -22,7 +22,7 @@ Open <http://127.0.0.1:8020>. Drag to orbit, scroll to zoom, right-drag to pan.
 
 | Tool | What you get |
 |---|---|
-| **Colour by** | Elevation, ground slope, land cover, or a Sentinel-2 satellite image (21 Dec 2024 or 8 Dec 2026) |
+| **Colour by** | Elevation, ground slope, land cover, a Sentinel-2 satellite image (21 Dec 2024 or 8 Dec 2026), or how bare ground changed between the two |
 | **Inspect point** | Coordinates, both elevations, slope, downhill direction, land cover, height above the stream, distance to a stream, storm water depth |
 | **Draw profile** | Chart of bare ground and tree canopy height along a line, with CSV download |
 | **Trace runoff** | The path water takes from a point to the map edge, and where it first meets a stream |
@@ -36,6 +36,8 @@ Height exaggeration is adjustable. It changes only the view, never the measureme
 
 ![Satellite image draped over the terrain, with computed streams](docs/satellite.png)
 
+![Bare ground in December 2024 and December 2026](docs/change.png)
+
 ![Site finder highlighting matching ground in purple](docs/site-finder.png)
 
 ## Findings so far
@@ -47,7 +49,8 @@ Height exaggeration is adjustable. It changes only the view, never the measureme
 - **Low ground:** 21% of the area lies within 3 m of stream level.
 - **Site finder:** with the default rules (slope up to 5°, at least 10 m above the stream, at least 500 m from one), 1,607 ha pass, or 7.3% of the area. The largest matching area includes a village, which shows why terrain rules are not enough on their own.
 - **Rainfall, 2001 to 2025 (ERA5):** about 1,760 mm a year. The wettest month was June 2015 with 494 mm, and the wettest 24 hours was about 205 mm in May 2011.
-- **Likely mining:** the satellite images show strips of bare, sandy ground with small ponds along many valleys, typical of alluvial mining. They look more extensive in 2026. This is a visual reading that has not been measured or confirmed on the ground.
+- **Likely mining:** the satellite images show strips of bare, sandy ground with small ponds along many valleys, typical of alluvial mining. This is a visual reading that has not been confirmed on the ground.
+- **Bare ground grew by about a quarter to a third in two years.** Between December 2024 and December 2026, 455 ha became bare and 188 ha regrew, a net gain of about 270 ha. 70% of the newly bare ground is on valley floors (within 5 m of stream level), which make up 28% of the land that could be seen. That pattern fits alluvial mining, but bare ground also includes roads, building and cleared farmland. Cloud hid 9% of the map.
 
 ## How it works
 
@@ -58,6 +61,8 @@ Height exaggeration is adjustable. It changes only the view, never the measureme
 **Flood-prone ground.** This is HAND (height above nearest drainage): the height of a cell minus the height of the stream it drains into. Here, and in the site finder, a stream is any cell with at least 1 km² draining through it.
 
 **Site finder.** Distance is a straight line to the nearest stream in any direction. Touching cells that pass every rule are grouped into areas and ranked by size.
+
+**Bare-ground change.** Bare ground is where NDVI, a measure of green growth, is below 0.4. A place counts as changed only if it crosses from below 0.4 to above 0.5 or back, and patches under 5 pixels (0.05 ha) are ignored. Both images are from December, so the season is the same. Towns are left out, and so are cloud and shadow with a 60 m margin. The mask supplied with the images misses some cloud, so a colour test finds the rest.
 
 **Rainstorm.** Rain falls evenly on every cell. Water then moves between neighbouring cells using the local inertial form of the shallow water equations (Bates et al., 2010), the method behind the LISFLOOD-FP flood model. Manning's friction depends on the land cover. It runs in a separate browser thread and continues for 12 hours after the rain stops. Before a storm, about 4% of cells are lowered to remove false dams in the elevation data.
 
@@ -87,6 +92,9 @@ Friction for trees, town and bare ground is mid-range for similar land in the [H
 | Bare-ground raster against the original FABDEM tiles | No difference at 5,000 sampled points |
 | Computed streams against rivers mapped in OpenStreetMap, over the wider area | Typically 42 m apart, against 1,218 m for random points. 62% within 100 m |
 | Site finder against a separate calculation | Same total and same five largest areas, for two sets of rules |
+| Bare-ground change over 20 days in December 2024, when little should change | 27 ha newly bare and 1 ha regrown, against 455 and 188 ha over two years |
+| Newly bare ground against three other scenes from October to December 2026, where they had a clear view (51 to 70 ha each) | 89 to 98% also bare |
+| Bare-ground change with stricter and looser NDVI limits | 401 to 598 ha newly bare. Total bare ground up 26 to 32% in every case |
 | Flood simulation on a uniform slope against theory | Depth within 0.3% |
 | Flood simulation, water balance on the real terrain | No measurable gain or loss |
 | Soaking in against Green-Ampt theory, for three soil and wetness settings | Within 0.1 mm |
@@ -135,7 +143,8 @@ Some comparisons above use options that the simulation code supports but the pag
 - **How fast water soaks in is the biggest unknown.** The default soil takes in 1.5 mm per hour once soaked, a textbook value. The Ashanti field study measured 20 to 50 mm per hour under plantain, though on sandier soils. If local ground behaves like that, floods here are overestimated. The land cover ratios are borrowed from the same study.
 - **Land cover is approximate and mixes dates.** Tree heights and towns are older than the 2024 image, tall trees can include plantations, and the canopy data has some gaps inside the forest.
 - **Currents are drawn faster than real life** so they can be seen.
-- **Cloud** hides parts of the 2026 image, mostly in the north-east.
+- **Bare ground is not proof of mining,** and its change is measured from only two dates. Ground cleared and regrown in between is missed.
+- **Cloud** hides parts of the 2026 image, mostly in the north and east.
 - **Not included:** geology, gold, land rights, concessions, farms, homes and forest reserves.
 
 ## Rebuilding the data
@@ -154,6 +163,7 @@ pip install -r requirements.txt
 | 4 | `python scripts/prepare_imagery.py` (needs internet) | Satellite images and `imagery.json` |
 | 5 | `python scripts/prepare_storms.py` (needs internet) | `storms.json` |
 | 6 | `python scripts/prepare_landcover.py` (needs internet) | `landcover.bin` |
+| 7 | `python scripts/prepare_change.py` (needs internet) | `change.jpg`, `change.json` |
 
 Step 1 can be skipped, because its results are included. To repeat it, get tiles N04W002, N04W003, N05W002 and N05W003 from `N00W010-N10E000_FABDEM_V1-2.zip` on the [FABDEM download page](https://data.bris.ac.uk/data/dataset/s5hqmjcdj8yo2ibzi9b4ew3sn).
 
@@ -170,6 +180,7 @@ scripts/
   prepare_streams.py    Drainage, height above stream, distance to stream
   prepare_imagery.py    Download and fit the satellite images
   prepare_landcover.py  Farmland, tall trees, town or bare ground
+  prepare_change.py     Bare ground in 2024 and 2026
   prepare_storms.py     Download hourly rain for real storms
   serve.py              Local web server
 web/
@@ -197,8 +208,7 @@ docs/                   Screenshots
 
 ## Possible next steps
 
-- Map bare ground in 2024 and 2026, and measure the change
-- Work out how much of that bare ground floods in a storm
+- Work out how much of the bare ground floods in a storm
 - Measure a few real channels and use them in place of the estimates
 - Measure how fast water soaks in at a few places
 - Add concession boundaries, mine sites and drone surveys

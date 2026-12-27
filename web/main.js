@@ -21,7 +21,7 @@ const SITE_COLOR = new THREE.Color("#7a2ff0");
 // Scene units are metres: x = east, y = up, z = south.
 
 async function loadTerrain() {
-  const [meta, bare, srtm, flow, upstream, above, distance, imagery, recorded, inflow, landCover] = await Promise.all([
+  const [meta, bare, srtm, flow, upstream, above, distance, imagery, recorded, inflow, landCover, change] = await Promise.all([
     fetchOk("data/terrain.json").then((r) => r.json()),
     fetchOk("data/bare.bin").then((r) => r.arrayBuffer()),
     fetchOk("data/srtm.bin").then((r) => r.arrayBuffer()),
@@ -33,10 +33,12 @@ async function loadTerrain() {
     fetchOk("data/storms.json").then((r) => r.json()),
     fetchOk("data/inflow.json").then((r) => r.json()),
     fetchOk("data/landcover.bin").then((r) => r.arrayBuffer()),
+    fetchOk("data/change.json").then((r) => r.json()),
   ]);
   return {
     meta,
     imagery,
+    change, // bare ground in the first and last satellite image
     recorded,
     landCover: new Uint8Array(landCover), // numbered as in land-cover.js
     surfaces: { bare: new Float32Array(bare), srtm: new Float32Array(srtm) },
@@ -122,9 +124,33 @@ function slopeOfCells(meta, heights) {
     slopeAt(meta, heights, { col: i % meta.cols, row: Math.floor(i / meta.cols) }).degrees);
 }
 
-function showLegend(range, classes, image) {
+function legendRow(label, color, amount) {
+  const row = document.createElement("div");
+  row.className = "ends";
+  const name = document.createElement("span");
+  const swatch = document.createElement("i");
+  swatch.className = "swatch";
+  swatch.style.background = color;
+  name.append(swatch, label);
+  const value = document.createElement("span");
+  value.textContent = amount;
+  row.append(name, value);
+  return row;
+}
+
+/** change: areas from change.json, if that map is on display. */
+function showLegend(range, classes, image, change) {
   const legend = document.getElementById("legend");
   legend.replaceChildren();
+  if (change) {
+    legend.append(...change.classes.map(({ label, color, hectares }) =>
+      legendRow(label, color, `${hectares} ha`)));
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "Bare ground is not proof of mining. It includes roads, building and cleared farmland.";
+    legend.append(note);
+    return;
+  }
   if (image) {
     legend.textContent = "Sentinel-2, 10 m per pixel. White patches are cloud.";
     return;
@@ -146,17 +172,8 @@ function showLegend(range, classes, image) {
   const counts = new Array(classes.list.length).fill(0);
   for (const c of classes.cells) counts[c]++;
   classes.list.forEach(({ label, color }, c) => {
-    const row = document.createElement("div");
-    row.className = "ends";
-    const name = document.createElement("span");
-    const swatch = document.createElement("i");
-    swatch.className = "swatch";
-    swatch.style.background = `#${color.getHexString()}`;
-    name.append(swatch, label);
-    const share = document.createElement("span");
-    share.textContent = `${((100 * counts[c]) / classes.cells.length).toFixed(1)}% of map`;
-    row.append(name, share);
-    legend.append(row);
+    legend.append(legendRow(label, `#${color.getHexString()}`,
+      `${((100 * counts[c]) / classes.cells.length).toFixed(1)}% of map`));
   });
 }
 
@@ -171,7 +188,7 @@ function bindSlider(id, format, apply) {
 }
 
 async function start() {
-  const { meta, surfaces, water, imagery, recorded, landCover } = await loadTerrain();
+  const { meta, surfaces, water, imagery, change, recorded, landCover } = await loadTerrain();
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -250,6 +267,9 @@ async function start() {
     });
     colorSelect.add(new Option(`Satellite, ${label}`, file));
   }
+  colorSelect.add(new Option(
+    `Bare ground, ${change.from.slice(0, 4)} to ${change.to.slice(0, 4)}`, change.file,
+  ));
   const textures = {}; // satellite images loaded so far
   let image = null; // the one on display
   const slope = slopeOfCells(meta, surfaces.bare); // always the bare ground
@@ -266,7 +286,9 @@ async function start() {
       image, classes, above: water.above, floodHeight: floodToggle.checked ? FLOOD_HEIGHT : null,
       sites: finder.open ? sites?.passes : null,
     });
-    showLegend({ low, high }, classes, image);
+    showLegend(
+      { low, high }, classes, image, colorSelect.value === change.file ? change : null,
+    );
   };
   const lowCells = water.above.reduce((n, a) => n + (a <= FLOOD_HEIGHT), 0);
   document.getElementById("floodArea").textContent =
@@ -276,7 +298,7 @@ async function start() {
   colorSelect.addEventListener("change", async () => {
     const choice = colorSelect.value;
     let texture = null;
-    if (imagery.some(({ file }) => file === choice)) {
+    if (choice === change.file || imagery.some(({ file }) => file === choice)) {
       try {
         textures[choice] ??= await new THREE.TextureLoader().loadAsync(`data/${choice}`);
       } catch {

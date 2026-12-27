@@ -1,0 +1,31 @@
+{
+  "file": "change.jpg",
+  "from": "2024-12-21",
+  "to": "2026-12-08",
+  "classes": [
+    {
+      "label": "Newly bare",
+      "color": "#d23a2e",
+      "hectares": 455,
+      "valley": 317
+    },
+    {
+      "label": "Bare in both years",
+      "color": "#d9a72e",
+      "hectares": 782,
+      "valley": 570
+    },
+    {
+      "label": "Regrown",
+      "color": "#2f8fd0",
+      "hectares": 188,
+      "valley": 135
+    },
+    {
+      "label": "Cloud, not counted",
+      "color": "#ffffff",
+      "hectares": 1939,
+      "valley": 455
+    }
+  ]
+}
