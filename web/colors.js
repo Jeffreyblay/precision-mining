@@ -27,6 +27,10 @@ export const SLOPE_CLASSES = [
   { below: Infinity, label: "over 25°", color: new THREE.Color("#6f2a17") },
 ];
 
+// In the order of LAND_COVER in land-cover.js
+export const COVER_COLORS = ["#c9a93a", "#1f7a48", "#7a3fc0", "#d23a2e"]
+  .map((hex) => new THREE.Color(hex));
+
 export function slopeClass(degrees) {
   return SLOPE_CLASSES.findIndex((c) => degrees < c.below);
 }

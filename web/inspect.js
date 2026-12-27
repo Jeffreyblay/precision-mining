@@ -3,6 +3,7 @@ import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { traceRunoff } from "./hydrology.js";
+import { LAND_COVER } from "./land-cover.js";
 import { drawProfile } from "./profile-chart.js";
 import {
   elevationAt, gridToLonLat, profileBetween, sceneToGrid, slopeAt,
@@ -51,12 +52,12 @@ const HINTS = {
 };
 
 /**
- * Click tools. Returns refresh(), to call when the displayed surface or the
- * stream threshold changes, inspect(point), to show a point's details, and
+ * Click tools. streamArea: km2 that must drain through a cell for it to count as
+ * a stream. Returns inspect(point), to show a point's details, and
  * showWater(), to call when the storm water changes.
  */
 export function setupInspection({
-  meta, surfaces, water, mesh, camera, canvas, onSurface, streamArea, waterDepth,
+  meta, surfaces, water, landCover, mesh, camera, canvas, onSurface, streamArea, waterDepth,
 }) {
   let picked = null; // inspected point
   let ends = []; // profile start and end
@@ -106,7 +107,7 @@ export function setupInspection({
 
   function showRunoff() {
     $("runoffPanel").hidden = !runoff;
-    const entry = runoff?.find((cell) => cell.upstream >= streamArea());
+    const entry = runoff?.find((cell) => cell.upstream >= streamArea);
     place(streamMarker, entry);
     if (!runoff) return;
     const start = runoff[0];
@@ -138,6 +139,7 @@ export function setupInspection({
     showWater();
     $("pointAbove").textContent = Number.isNaN(above) ? "unknown" : `${above.toFixed(1)} m`;
     $("pointSlope").textContent = `${slope.degrees.toFixed(1)}°`;
+    $("pointCover").textContent = LAND_COVER[landCover[cell]].label;
     $("pointFacing").textContent =
       slope.degrees < 1 ? "nearly flat" : `${slope.compass} (${slope.bearing.toFixed(0)}°)`;
   }
@@ -232,5 +234,5 @@ export function setupInspection({
   addEventListener("resize", showProfile);
 
   update();
-  return { refresh, showWater, inspect: (point) => { picked = point; update(); } };
+  return { showWater, inspect: (point) => { picked = point; update(); } };
 }

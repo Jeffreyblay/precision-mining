@@ -9,7 +9,7 @@
 import { downstream } from "./hydrology.js";
 
 const GRAVITY = 9.81;
-const FRICTION = 0.06; // Manning's n: between open ground and dense vegetation
+const FRICTION = 0.06; // Manning's n where land cover is ignored
 const THIN = 0.0002; // metres; films thinner than this stay put
 const MIN_EDGE_SLOPE = 0.001; // lets water leave where the map edge is flat
 
@@ -71,18 +71,45 @@ export function openFlowPaths(meta, heights, flow) {
   return bed;
 }
 
+/**
+ * Green-Ampt: the most water (metres) the soil can take in during dt seconds,
+ * when it has already taken in some. Dry soil pulls water down quickly. As more
+ * soaks in, the pull weakens until only the soil's conductivity is left.
+ */
+export function soakedDuring(dt, already, { conductivity, pull }) {
+  const base = conductivity * dt;
+  const b = base - 2 * already;
+  return 0.5 * (b + Math.sqrt(b * b + 8 * base * (already + pull)));
+}
+
 export class FloodSim {
-  /** bed: ground height per cell in metres */
-  constructor({ cols, rows, cellX, cellZ }, bed) {
-    Object.assign(this, { cols, rows, cellX, cellZ, bed });
+  /**
+   * bed: ground height per cell in metres
+   * soil: from soilSettings in rain-and-soil.js, or null if nothing soaks in
+   * edges: from edgeRules in outside-water.js, or null if water just leaves
+   * channels: Channels from channels.js, or null for none
+   * ground: from groundFor in land-cover.js, or null if the ground is the same everywhere
+   */
+  constructor({ cols, rows, cellX, cellZ }, bed, soil = null, edges = null, channels = null, ground = null) {
+    Object.assign(this, { cols, rows, cellX, cellZ, bed, soil, edges, channels });
     const total = cols * rows;
     this.depth = new Float64Array(total); // metres
     this.peak = new Float32Array(total); // deepest so far
     this.east = new Float32Array(total); // flow to the next cell east, m2/s
     this.south = new Float32Array(total); // flow to the next cell south, m2/s
     this.share = new Float32Array(total);
+    this.inSoil = new Float32Array(total); // metres soaked in so far
+    this.friction = ground?.friction ?? new Float32Array(total).fill(FRICTION);
+    this.soaking = ground?.soaking ?? null; // soaks in this many times faster
+    // Friction squared on the side shared with the next cell east and south
+    const shared = (offset) => this.friction.map((n, i) =>
+      ((n + (this.friction[i + offset] ?? n)) / 2) ** 2);
+    this.eastDrag = shared(1);
+    this.southDrag = shared(cols);
     this.time = 0; // seconds
-    this.rained = 0; // m3 that has run off, after soaking in
+    this.rained = 0; // m3
+    this.soaked = 0; // m3
+    this.entered = 0; // m3 that has flowed in from outside the map
     this.left = 0; // m3 that has left the map
     this.deepest = 0;
   }
@@ -93,21 +120,32 @@ export class FloodSim {
     return Math.min(10, (0.6 * cell) / Math.sqrt(GRAVITY * Math.max(this.deepest, 0.1)));
   }
 
-  /** Advance dt seconds. runoff: metres of water per second added everywhere. */
-  step(dt, runoff) {
+  /** Add water flowing in from outside: [{ cell, volume in m3 }]. */
+  addInflow(arriving) {
+    const area = this.cellX * this.cellZ;
+    for (const { cell, volume } of arriving) {
+      this.depth[cell] += volume / area;
+      this.entered += volume;
+    }
+  }
+
+  /** Advance dt seconds. rain: metres of water per second, falling everywhere. */
+  step(dt, rain) {
     const { cols, rows, cellX, cellZ, bed, depth, peak, east, south, share } = this;
     const total = cols * rows;
 
-    if (runoff > 0) {
-      const added = runoff * dt;
+    if (rain > 0) {
+      const added = rain * dt;
       for (let i = 0; i < total; i++) depth[i] += added;
       this.rained += added * total * cellX * cellZ;
     }
+    if (this.soil) this.soakIn(dt);
 
     // Flow across each side shared by two cells: east first, then south
-    const dragFactor = 4 * GRAVITY * dt * FRICTION * FRICTION;
+    const dragFactor = 4 * GRAVITY * dt;
     for (let axis = 0; axis < 2; axis++) {
       const flow = axis ? south : east;
+      const rough = axis ? this.southDrag : this.eastDrag;
       const offset = axis ? cols : 1;
       const push = (GRAVITY * dt) / (axis ? cellZ : cellX);
       const lastRow = axis ? rows - 1 : rows;
@@ -129,7 +167,7 @@ export class FloodSim {
           const pushed = flow[i] - push * water * (levelJ - levelI);
           asFloat[0] = water;
           const k = (asInt[0] >> TABLE_SHIFT) - TABLE_START;
-          const drag = dragFactor * RESISTANCE[k];
+          const drag = dragFactor * rough[i] * RESISTANCE[k];
           const result = (2 * pushed) /
             (1 + Math.sqrt(1 + drag * (pushed < 0 ? -pushed : pushed)));
           const limit = WAVE_FLOW[k]; // no faster than a wave
@@ -175,6 +213,12 @@ export class FloodSim {
       this.drainEdge(r * cols + cols - 1, r * cols + cols - 2, cellX, dt);
     }
 
+    this.channels?.step(dt, depth, (cell, volume) => {
+      const rule = this.edges ? this.edges[cell] : -1;
+      if (rule >= 0) depth[rule] += volume / (cellX * cellZ);
+      else this.left += volume;
+    });
+
     let deepest = 0;
     for (let i = 0; i < total; i++) {
       if (depth[i] < 0) depth[i] = 0; // rounding only
@@ -185,21 +229,44 @@ export class FloodSim {
     this.time += dt;
   }
 
+  /** Standing and flowing water keeps soaking in, not just rain. */
+  soakIn(dt) {
+    const { depth, inSoil, soaking } = this;
+    const soil = { ...this.soil };
+    const { conductivity } = this.soil;
+    let sum = 0;
+    for (let i = 0; i < depth.length; i++) {
+      const water = depth[i];
+      if (water <= 0) continue;
+      if (soaking) soil.conductivity = conductivity * soaking[i];
+      const most = soakedDuring(dt, inSoil[i], soil);
+      const taken = most < water ? most : water;
+      depth[i] = water - taken;
+      inSoil[i] += taken;
+      sum += taken;
+    }
+    this.soaked += sum * this.cellX * this.cellZ;
+  }
+
   /** Let water run off the map, as if the ground kept sloping the same way. */
   drainEdge(edge, inside, size, dt) {
     const h = this.depth[edge];
     if (h < THIN) return;
+    const rule = this.edges ? this.edges[edge] : -1;
+    if (rule === -2) return;
     const slope = (this.bed[inside] - this.bed[edge]) / size;
     if (slope < 0) return; // the ground rises towards the edge
-    const speed = (Math.cbrt(h) ** 2 * Math.sqrt(Math.max(slope, MIN_EDGE_SLOPE))) / FRICTION;
+    const speed = (Math.cbrt(h) ** 2 * Math.sqrt(Math.max(slope, MIN_EDGE_SLOPE))) / this.friction[edge];
     const lost = Math.min(h, (h * speed * dt) / size);
     this.depth[edge] -= lost;
-    this.left += lost * this.cellX * this.cellZ;
+    if (rule >= 0) this.depth[rule] += lost;
+    else this.left += lost * this.cellX * this.cellZ;
   }
 
+  /** Water on the map in m3, including channels. */
   volume() {
     let sum = 0;
     for (const h of this.depth) sum += h;
-    return sum * this.cellX * this.cellZ;
+    return sum * this.cellX * this.cellZ + (this.channels?.volume() ?? 0);
   }
 }

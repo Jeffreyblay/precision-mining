@@ -1,12 +1,19 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { SLOPE_CLASSES, colorForElevation, elevationGradient, slopeClass } from "./colors.js";
+import { COVER_COLORS, SLOPE_CLASSES, colorForElevation, elevationGradient, slopeClass } from "./colors.js";
 import { setupInspection } from "./inspect.js";
+import { LAND_COVER } from "./land-cover.js";
 import { findSites } from "./site-finder.js";
 import { setupStorm } from "./storm.js";
 import { setupStreams } from "./streams.js";
 import { createTerrainMaterial } from "./terrain-material.js";
 import { elevationAt, gridToLonLat, gridToScene, slopeAt } from "./terrain-math.js";
+
+const SUN_DIRECTION = 315; // degrees clockwise from north
+const SUN_HEIGHT = 35; // degrees above the horizon
+const STREAM_AREA = 1; // km2 draining through a cell for it to count as a stream, as in prepare_streams.py
+const FLOOD_HEIGHT = 3; // metres above the stream that counts as flood-prone
+const CONTOUR_INTERVAL = 10; // metres
 
 const FLOOD_COLOR = new THREE.Color("#8ecbf2");
 const SITE_COLOR = new THREE.Color("#7a2ff0");
@@ -14,7 +21,7 @@ const SITE_COLOR = new THREE.Color("#7a2ff0");
 // Scene units are metres: x = east, y = up, z = south.
 
 async function loadTerrain() {
-  const [meta, bare, srtm, flow, upstream, above, distance, imagery] = await Promise.all([
+  const [meta, bare, srtm, flow, upstream, above, distance, imagery, recorded, inflow, landCover] = await Promise.all([
     fetchOk("data/terrain.json").then((r) => r.json()),
     fetchOk("data/bare.bin").then((r) => r.arrayBuffer()),
     fetchOk("data/srtm.bin").then((r) => r.arrayBuffer()),
@@ -23,16 +30,22 @@ async function loadTerrain() {
     fetchOk("data/above.bin").then((r) => r.arrayBuffer()),
     fetchOk("data/distance.bin").then((r) => r.arrayBuffer()),
     fetchOk("data/imagery.json").then((r) => r.json()),
+    fetchOk("data/storms.json").then((r) => r.json()),
+    fetchOk("data/inflow.json").then((r) => r.json()),
+    fetchOk("data/landcover.bin").then((r) => r.arrayBuffer()),
   ]);
   return {
     meta,
     imagery,
+    recorded,
+    landCover: new Uint8Array(landCover), // numbered as in land-cover.js
     surfaces: { bare: new Float32Array(bare), srtm: new Float32Array(srtm) },
     water: {
       flow: new Uint8Array(flow),
       upstream: new Float32Array(upstream),
       above: new Float32Array(above), // metres above the stream each cell drains into
       distance: new Float32Array(distance), // metres to the nearest stream
+      inflow, // where water enters from outside the map
     },
   };
 }
@@ -71,21 +84,20 @@ function showSurface(mesh, meta, heights) {
 }
 
 /**
- * Colour the terrain by elevation, or by slope if slopeClasses is given, or
+ * Colour the terrain by elevation, or by class if classes is given, or
  * leave it white for a satellite image to show through. Ground
  * up to floodHeight metres above its stream is tinted blue, strongest at stream
  * level. Cells marked in sites are tinted purple. Pass null for no tint.
  */
-function paintTerrain(mesh, meta, heights, { image, slopeClasses, above, floodHeight, sites }) {
+function paintTerrain(mesh, range, heights, { image, classes, above, floodHeight, sites }) {
   const colors = mesh.geometry.attributes.color;
   const tints = mesh.geometry.attributes.tint;
   const color = new THREE.Color();
   for (let i = 0; i < heights.length; i++) {
-    // t is 0 at the lowest point and 1 at the highest, across both surfaces,
-    // so a colour means the same height whichever one is shown
-    const t = (heights[i] - meta.min) / (meta.max - meta.min);
+    // t is 0 at the lowest point and 1 at the highest
+    const t = (heights[i] - range.low) / (range.high - range.low);
     if (image) color.set("#ffffff");
-    else color.copy(slopeClasses ? SLOPE_CLASSES[slopeClasses[i]].color : colorForElevation(t));
+    else color.copy(classes ? classes.list[classes.cells[i]].color : colorForElevation(t));
     color.toArray(colors.array, i * 3);
 
     // Lighter tints over an image, so what is on the ground stays visible
@@ -110,20 +122,20 @@ function slopeOfCells(meta, heights) {
     slopeAt(meta, heights, { col: i % meta.cols, row: Math.floor(i / meta.cols) }).degrees);
 }
 
-function showLegend(meta, slopeClasses, image) {
+function showLegend(range, classes, image) {
   const legend = document.getElementById("legend");
   legend.replaceChildren();
   if (image) {
     legend.textContent = "Sentinel-2, 10 m per pixel. White patches are cloud.";
     return;
   }
-  if (!slopeClasses) {
+  if (!classes) {
     const bar = document.createElement("div");
     bar.className = "gradient";
     bar.style.background = elevationGradient();
     const ends = document.createElement("div");
     ends.className = "ends";
-    for (const h of [meta.min, meta.max]) {
+    for (const h of [range.low, range.high]) {
       const label = document.createElement("span");
       label.textContent = `${h.toFixed(0)} m`;
       ends.append(label);
@@ -131,9 +143,9 @@ function showLegend(meta, slopeClasses, image) {
     legend.append(bar, ends);
     return;
   }
-  const counts = new Array(SLOPE_CLASSES.length).fill(0);
-  for (const c of slopeClasses) counts[c]++;
-  SLOPE_CLASSES.forEach(({ label, color }, c) => {
+  const counts = new Array(classes.list.length).fill(0);
+  for (const c of classes.cells) counts[c]++;
+  classes.list.forEach(({ label, color }, c) => {
     const row = document.createElement("div");
     row.className = "ends";
     const name = document.createElement("span");
@@ -142,7 +154,7 @@ function showLegend(meta, slopeClasses, image) {
     swatch.style.background = `#${color.getHexString()}`;
     name.append(swatch, label);
     const share = document.createElement("span");
-    share.textContent = `${((100 * counts[c]) / slopeClasses.length).toFixed(1)}% of map`;
+    share.textContent = `${((100 * counts[c]) / classes.cells.length).toFixed(1)}% of map`;
     row.append(name, share);
     legend.append(row);
   });
@@ -159,7 +171,7 @@ function bindSlider(id, format, apply) {
 }
 
 async function start() {
-  const { meta, surfaces, water, imagery } = await loadTerrain();
+  const { meta, surfaces, water, imagery, recorded, landCover } = await loadTerrain();
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -174,6 +186,11 @@ async function start() {
   scene.add(mesh);
 
   const sun = new THREE.DirectionalLight("#fff4e0", 3);
+  const direction = THREE.MathUtils.degToRad(SUN_DIRECTION);
+  const height = THREE.MathUtils.degToRad(SUN_HEIGHT);
+  sun.position.set(
+    Math.sin(direction) * Math.cos(height), Math.sin(height), -Math.cos(direction) * Math.cos(height),
+  );
   scene.add(sun, new THREE.AmbientLight("#ffffff", 0.7));
 
   const camera = new THREE.PerspectiveCamera(45, 1, 10, 100000);
@@ -184,17 +201,7 @@ async function start() {
   controls.minDistance = 1500;
   controls.maxDistance = 40000;
 
-  let direction = 315;
-  let height = 35;
-  const moveSun = () => {
-    const az = THREE.MathUtils.degToRad(direction); // clockwise from north
-    const alt = THREE.MathUtils.degToRad(height);
-    sun.position.set(Math.sin(az) * Math.cos(alt), Math.sin(alt), -Math.cos(az) * Math.cos(alt));
-  };
-
   bindSlider("exaggeration", (v) => `${v}×`, (v) => { mesh.scale.y = v; });
-  bindSlider("sunDirection", (v) => `${v}°`, (v) => { direction = v; moveSun(); });
-  bindSlider("sunHeight", (v) => `${v}°`, (v) => { height = v; moveSun(); });
 
   const resize = () => {
     camera.aspect = innerWidth / innerHeight;
@@ -205,32 +212,37 @@ async function start() {
   resize();
 
   const km = (m) => (m / 1000).toFixed(1);
-  const surfaceSelect = document.getElementById("surface");
-  // Position on the displayed surface, in the mesh's own coordinates
+  showSurface(mesh, meta, surfaces.bare);
+  const low = surfaces.bare.reduce((a, b) => Math.min(a, b));
+  const high = surfaces.bare.reduce((a, b) => Math.max(a, b));
+  document.getElementById("info").textContent =
+    `${km(meta.cols * meta.cellX)} × ${km(meta.rows * meta.cellZ)} km, ${low.toFixed(0)} to ${high.toFixed(0)} m`;
+  // Position on the ground, in the mesh's own coordinates
   const onSurface = (point) => {
     const { x, z } = gridToScene(meta, point);
-    return new THREE.Vector3(x, elevationAt(meta, surfaces[surfaceSelect.value], point) - meta.min, z);
+    return new THREE.Vector3(x, elevationAt(meta, surfaces.bare, point) - meta.min, z);
   };
 
   const streamsToggle = document.getElementById("streams");
-  let minArea = 1; // km2 that must drain through a cell for it to count as a stream
   const drawStreams = setupStreams({ meta, water, mesh, onSurface });
+  const updateStreams = () => drawStreams(streamsToggle.checked, STREAM_AREA);
+  streamsToggle.addEventListener("change", updateStreams);
+  updateStreams();
   const storm = setupStorm({
-    meta, surfaces, water, mesh, scene,
+    meta, surfaces, water, landCover, recorded, mesh, scene,
     onStart: () => { // the blue stream lines would hide the water
       streamsToggle.checked = false;
-      drawStreams(false, minArea);
+      updateStreams();
     },
     onFrame: () => inspection.showWater(),
   });
   const inspection = setupInspection({
-    meta, surfaces, water, mesh, camera, onSurface,
+    meta, surfaces, water, landCover, mesh, camera, onSurface,
     canvas: renderer.domElement,
-    streamArea: () => minArea,
+    streamArea: STREAM_AREA,
     waterDepth: storm.depthAt,
   });
   const floodToggle = document.getElementById("flood");
-  let floodHeight = 3;
   const colorSelect = document.getElementById("colorBy");
   for (const { file, date } of imagery) {
     const label = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
@@ -241,23 +253,25 @@ async function start() {
   const textures = {}; // satellite images loaded so far
   let image = null; // the one on display
   const slope = slopeOfCells(meta, surfaces.bare); // always the bare ground
-  const slopeClassOfCells = Uint8Array.from(slope, slopeClass);
+  const classesFor = {
+    slope: { list: SLOPE_CLASSES, cells: Uint8Array.from(slope, slopeClass) },
+    cover: { list: LAND_COVER.map(({ label }, i) => ({ label, color: COVER_COLORS[i] })), cells: landCover },
+  };
   const finder = document.getElementById("siteFinder");
-  const sitesToggle = document.getElementById("sites");
   const rules = { maxSlope: 5, minAbove: 10, minDistance: 500 };
   let sites = null;
   const paint = () => {
-    const slopeClasses = colorSelect.value === "slope" ? slopeClassOfCells : null;
-    paintTerrain(mesh, meta, surfaces[surfaceSelect.value], {
-      image, slopeClasses, above: water.above, floodHeight: floodToggle.checked ? floodHeight : null,
-      sites: finder.open && sitesToggle.checked ? sites?.passes : null,
+    const classes = classesFor[colorSelect.value] ?? null;
+    paintTerrain(mesh, { low, high }, surfaces.bare, {
+      image, classes, above: water.above, floodHeight: floodToggle.checked ? FLOOD_HEIGHT : null,
+      sites: finder.open ? sites?.passes : null,
     });
-    showLegend(meta, slopeClasses, image);
-    const cells = water.above.reduce((n, a) => n + (a <= floodHeight), 0);
-    const area = (cells * meta.cellX * meta.cellZ) / 1e6;
-    document.getElementById("floodArea").textContent =
-      `${area.toFixed(0)} km², ${((100 * cells) / water.above.length).toFixed(0)}% of the map`;
+    showLegend({ low, high }, classes, image);
   };
+  const lowCells = water.above.reduce((n, a) => n + (a <= FLOOD_HEIGHT), 0);
+  document.getElementById("floodArea").textContent =
+    `Within ${FLOOD_HEIGHT} m of stream level: ${((lowCells * meta.cellX * meta.cellZ) / 1e6).toFixed(0)} km², ` +
+    `${((100 * lowCells) / water.above.length).toFixed(0)}% of the map`;
   floodToggle.addEventListener("change", paint);
   colorSelect.addEventListener("change", async () => {
     const choice = colorSelect.value;
@@ -301,45 +315,23 @@ async function start() {
     }));
     if (finder.open) paint();
   };
-  sitesToggle.addEventListener("change", paint);
   finder.addEventListener("toggle", paint); // only highlighted while the section is open
   document.getElementById("resetView").addEventListener("click", () => controls.reset());
 
-  const contourSelect = document.getElementById("contours");
-  const updateContours = () => setContourInterval(Number(contourSelect.value));
-  contourSelect.addEventListener("change", updateContours);
+  const contourToggle = document.getElementById("contours");
+  const updateContours = () => setContourInterval(contourToggle.checked ? CONTOUR_INTERVAL : 0);
+  contourToggle.addEventListener("change", updateContours);
   updateContours();
 
-  const updateSurface = () => {
-    const heights = surfaces[surfaceSelect.value];
-    showSurface(mesh, meta, heights);
-    paint();
-    inspection.refresh();
-    storm.redraw();
-    drawStreams(streamsToggle.checked, minArea);
-    const low = heights.reduce((a, b) => Math.min(a, b));
-    const high = heights.reduce((a, b) => Math.max(a, b));
-    document.getElementById("info").textContent =
-      `${km(meta.cols * meta.cellX)} × ${km(meta.rows * meta.cellZ)} km, ${low.toFixed(0)} to ${high.toFixed(0)} m`;
-  };
-  surfaceSelect.addEventListener("change", updateSurface);
-  updateSurface();
+  paint();
   const bindRule = (id, unit) =>
     bindSlider(id, (v) => `${v}${unit}`, (v) => { rules[id] = v; updateSites(); });
   bindRule("maxSlope", "°");
   bindRule("minAbove", " m");
   bindRule("minDistance", " m");
-  bindSlider("floodHeight", (v) => `${v} m`, (v) => { floodHeight = v; paint(); });
-  streamsToggle.addEventListener("change", () => drawStreams(streamsToggle.checked, minArea));
-  bindSlider("streamArea", (v) => `${v} km²`, (v) => {
-    minArea = v;
-    drawStreams(streamsToggle.checked, minArea);
-    inspection.refresh();
-  });
 
-  bindSlider("rainRate", (v) => `${v} mm/h`, (v) => storm.set("rate", v));
-  bindSlider("rainHours", (v) => `${v} h`, (v) => storm.set("hours", v));
-  bindSlider("rainSoak", (v) => `${v}%`, (v) => storm.set("soak", v / 100));
+  bindSlider("rainTotal", (v) => `${v} mm`, storm.showStatus);
+  bindSlider("rainHours", (v) => `${v} h`, storm.showStatus);
 
   let previous = 0;
   renderer.setAnimationLoop((now) => {

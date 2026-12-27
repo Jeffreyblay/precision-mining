@@ -50,6 +50,9 @@
   .ends { display: flex; justify-content: space-between; margin-top: 2px; }
   .swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 1px solid #aab5b1; box-sizing: border-box; vertical-align: -1px; }
   #resetView { margin-bottom: 10px; }
+  .stacked { display: block; }
+  .stacked > label, .stacked div > label { justify-content: space-between; margin-top: 10px; }
+  fieldset:disabled { opacity: 0.55; }
   .buttons { display: flex; gap: 8px; margin: 10px 0 6px; }
   #sitesList { display: grid; gap: 4px; margin-top: 6px; }
   #sitesList button { text-align: left; font-size: 12px; }
@@ -79,45 +82,54 @@
   <p id="hint"></p>
   <details id="storm">
     <summary>Rainstorm</summary>
-    <label for="rainRate">Rainfall <output id="rainRateValue"></output></label>
-    <input id="rainRate" type="range" min="5" max="120" step="5" value="40">
-    <label for="rainHours">Lasting <output id="rainHoursValue"></output></label>
-    <input id="rainHours" type="range" min="1" max="12" step="1" value="3">
-    <label for="rainSoak">Soaks into the ground <output id="rainSoakValue"></output></label>
-    <input id="rainSoak" type="range" min="0" max="90" step="5" value="40">
+    <fieldset id="stormSettings" class="stacked">
+      <label for="stormChoice">Storm</label>
+      <select id="stormChoice"><option value="custom">Make your own</option></select>
+      <div id="customStorm">
+        <label for="rainTotal">Total rain <output id="rainTotalValue"></output></label>
+        <input id="rainTotal" type="range" min="10" max="500" step="10" value="100">
+        <label for="rainHours">Lasting <output id="rainHoursValue"></output></label>
+        <input id="rainHours" type="range" min="1" max="24" step="1" value="3">
+      </div>
+      <label for="wetness">Ground before the storm</label>
+      <select id="wetness">
+        <option value="dry">Dry</option>
+        <option value="normal" selected>Normal</option>
+        <option value="wet">Already soaked</option>
+      </select>
+      <label for="soilType">Soil</label>
+      <select id="soilType">
+        <option value="mapped">Sandy clay loam (soil map)</option>
+        <option value="loose">Looser: sandy loam</option>
+        <option value="heavy">Heavier: sandy clay</option>
+      </select>
+      <label for="landCover">Land cover</label>
+      <select id="landCover">
+        <option value="mapped">As in December 2024</option>
+        <option value="regrown">What if: bare ground regrown</option>
+        <option value="cleared">What if: tall trees cleared</option>
+      </select>
+    </fieldset>
     <div class="buttons"><button id="stormRun">Start storm</button><button id="stormReset">Reset</button></div>
     <p id="stormStatus" class="note"></p>
     <label class="check"><input id="stormPeak" type="checkbox"> Show deepest water reached</label>
-    <p class="note">Made-up rain, not a forecast. Rivers flowing in from outside the map are not included.</p>
+    <p class="note">Not a forecast. Past storms are estimates from a weather model. Water from land outside the map is estimated.</p>
   </details>
-  <label for="surface">Surface</label>
-  <select id="surface">
-    <option value="bare">Bare ground (FABDEM)</option>
-    <option value="srtm">With canopy (SRTM)</option>
-  </select>
   <label for="colorBy">Colour by</label>
   <select id="colorBy">
     <option value="elevation">Elevation</option>
     <option value="slope">Ground slope</option>
+    <option value="cover">Land cover, Dec 2024</option>
   </select>
   <div id="legend"></div>
   <label class="check"><input id="streams" type="checkbox" checked> Show streams</label>
-  <label for="streamArea">Streams draining at least <output id="streamAreaValue"></output></label>
-  <input id="streamArea" type="range" min="0.5" max="10" step="0.5" value="1">
   <label class="check"><input id="flood" type="checkbox"> Show flood-prone ground</label>
-  <label for="floodHeight">Height above stream <output id="floodHeightValue"></output></label>
-  <input id="floodHeight" type="range" min="1" max="10" step="1" value="3">
   <p id="floodArea" class="note"></p>
-  <label for="contours">Contours</label>
-  <select id="contours">
-    <option value="0">None</option>
-    <option value="5">Every 5 m (bold 25 m)</option>
-    <option value="10">Every 10 m (bold 50 m)</option>
-    <option value="20">Every 20 m (bold 100 m)</option>
-  </select>
+  <label class="check"><input id="contours" type="checkbox"> Show contours every 10 m</label>
+  <label for="exaggeration">Height exaggeration <output id="exaggerationValue"></output></label>
+  <input id="exaggeration" type="range" min="1" max="10" step="0.5" value="3">
   <details id="siteFinder">
     <summary>Site finder</summary>
-    <label class="check"><input id="sites" type="checkbox" checked> Highlight matching ground</label>
     <label for="maxSlope">Slope at most <output id="maxSlopeValue"></output></label>
     <input id="maxSlope" type="range" min="1" max="25" step="1" value="5">
     <label for="minAbove">Above stream at least <output id="minAboveValue"></output></label>
@@ -128,18 +140,9 @@
     <div id="sitesList"></div>
     <p class="note">Terrain rules only. Says nothing about gold, land rights, homes, farms or forest reserves.</p>
   </details>
-  <details open>
-    <summary>Height and sun</summary>
-  <label for="exaggeration">Height exaggeration <output id="exaggerationValue"></output></label>
-  <input id="exaggeration" type="range" min="1" max="10" step="0.5" value="3">
-  <label for="sunDirection">Sun direction <output id="sunDirectionValue"></output></label>
-  <input id="sunDirection" type="range" min="0" max="360" step="5" value="315">
-  <label for="sunHeight">Sun height <output id="sunHeightValue"></output></label>
-  <input id="sunHeight" type="range" min="5" max="90" step="5" value="35">
-  </details>
   <details>
     <summary>Data credits</summary>
-  <p id="credit">FABDEM V1-2, University of Bristol and Fathom, CC BY-NC-SA 4.0. Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. SRTM: NASA/USGS. Satellite images: contains modified Copernicus Sentinel data 2024 and 2026.</p>
+  <p id="credit">FABDEM V1-2, University of Bristol and Fathom, CC BY-NC-SA 4.0. Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. SRTM: NASA/USGS. Satellite images: contains modified Copernicus Sentinel data 2024 and 2026. Past rainfall: ERA5 (Copernicus Climate Change Service) from Open-Meteo.com, CC BY 4.0. Towns: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0. Tree height: Meta and World Resources Institute, CC BY 4.0.</p>
   </details>
 </div>
 <div id="results">
@@ -152,6 +155,7 @@
     <dt>Difference</dt><dd id="pointDifference"></dd>
     <dt>Ground slope</dt><dd id="pointSlope"></dd>
     <dt>Downhill to</dt><dd id="pointFacing"></dd>
+    <dt>Land cover</dt><dd id="pointCover"></dd>
     <dt>Above stream</dt><dd id="pointAbove"></dd>
     <dt>To a stream</dt><dd id="pointDistance"></dd>
     <dt>Storm water</dt><dd id="pointWater"></dd>
