@@ -50,7 +50,7 @@ export function drawProfile(container, samples, onHover) {
     svg("text", { x: MARGIN.left - 8, y: y(h) + 4, "text-anchor": "end" }, root, `${+h.toFixed(1)} m`);
   }
   const inKm = length >= 2000;
-  for (const d of ticks(0, length, 6)) {
+  for (const d of ticks(0, length, Math.min(6, Math.floor(width / 80)))) {
     const label = inKm ? `${+(d / 1000).toFixed(2)} km` : `${+d.toFixed(1)} m`;
     svg("text", { x: x(d), y: bottom + 18, "text-anchor": "middle" }, root, label);
   }

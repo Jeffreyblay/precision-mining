@@ -8,9 +8,11 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M0 14 6 3l3 5 2-3 5 9z' fill='%2326544a'/%3E%3C/svg%3E">
 <style>
   body { margin: 0; overflow: hidden; background: #cfd8d6; color: #1d2b28; font: 14px/1.4 system-ui, sans-serif; }
-  canvas { display: block; }
+  canvas { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+  #menu { display: none; }
   .panel { position: absolute; box-sizing: border-box; padding: 14px 16px; background: #f7f8f5ee; border-radius: 6px; }
   .panel[hidden] { display: none; }
+  .panel, #results { z-index: 1; } /* above the map */
   #panel { top: 16px; left: 16px; width: 262px; max-height: calc(100vh - 32px); overflow-y: auto; }
   #results { position: absolute; top: 16px; right: 16px; width: 250px; display: grid; gap: 10px; }
   #results .panel { position: static; }
@@ -63,6 +65,34 @@
   .check { justify-content: start; gap: 6px; }
   .note { margin: 4px 0 0; font-size: 12px; color: #51605c; }
   input[type="range"] { width: 100%; margin: 4px 0 0; accent-color: #26544a; }
+
+  /* Phones: the controls fold away behind a Menu button. */
+  @media (max-width: 700px), (max-height: 500px) and (pointer: coarse) {
+    #title { display: flex; justify-content: space-between; align-items: center; }
+    #menu { display: block; padding: 8px 14px; }
+    #info { margin: 0; }
+    #controls { display: none; margin-top: 10px; }
+    #panel.open #controls { display: block; }
+    #panel { top: 8px; left: 8px; max-height: calc(100dvh - 16px); }
+    #results { top: 8px; right: 8px; max-height: calc(100dvh - 16px); overflow-y: auto; }
+    /* Room for one result at a time: the latest. */
+    body:not([data-result="point"]) #pointPanel,
+    body:not([data-result="runoff"]) #runoffPanel,
+    body:not([data-result="profile"]) #profilePanel { display: none; }
+    select { font-size: 16px; } /* smaller text makes iPhones zoom in */
+    #controls label { padding: 4px 0; }
+    #profilePanel { left: 8px; right: 8px; bottom: 8px; padding: 10px 12px; }
+    #profilePanel header { flex-wrap: wrap; gap: 4px 12px; }
+    #profilePanel h2 { order: -2; flex: 1; }
+    #closeProfile { order: -1; }
+    #profileSummary { flex-basis: 100%; }
+  }
+  @media (max-width: 700px) {
+    #panel { right: 8px; width: auto; max-height: 50dvh; }
+    #results { top: auto; left: 8px; bottom: 8px; width: auto; max-height: 44dvh; }
+    #results .panel { padding: 10px 14px; }
+    #results dl { gap: 2px 12px; margin-top: 6px; font-size: 13px; }
+  }
 </style>
 <script type="importmap">
 { "imports": {
@@ -73,8 +103,9 @@
 </head>
 <body>
 <div id="panel" class="panel">
-  <h1>Nsuaem terrain</h1>
+  <div id="title"><h1>Nsuaem terrain</h1><button id="menu" aria-expanded="false" aria-controls="controls">Menu</button></div>
   <p id="info">Loading…</p>
+  <div id="controls">
   <button id="resetView">Reset view</button>
   <fieldset>
     <label><input type="radio" name="mode" value="point" checked> Inspect point</label>
@@ -146,6 +177,7 @@
     <summary>Data credits</summary>
   <p id="credit">FABDEM V1-2, University of Bristol and Fathom, CC BY-NC-SA 4.0. Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. SRTM: NASA/USGS. Satellite images: contains modified Copernicus Sentinel data 2024 and 2026. Past rainfall: ERA5 (Copernicus Climate Change Service) from Open-Meteo.com, CC BY 4.0. Towns: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0. Tree height: Meta and World Resources Institute, CC BY 4.0.</p>
   </details>
+</div>
 </div>
 <div id="results">
 <section id="pointPanel" class="panel" hidden>

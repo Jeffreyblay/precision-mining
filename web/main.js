@@ -221,9 +221,11 @@ async function start() {
   bindSlider("exaggeration", (v) => `${v}×`, (v) => { mesh.scale.y = v; });
 
   const resize = () => {
-    camera.aspect = innerWidth / innerHeight;
+    // The page's CSS sets the canvas size, so the canvas can never stretch the page.
+    const { clientWidth, clientHeight } = renderer.domElement;
+    camera.aspect = clientWidth / clientHeight;
     camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
+    renderer.setSize(clientWidth, clientHeight, false);
   };
   addEventListener("resize", resize);
   resize();
@@ -338,6 +340,12 @@ async function start() {
     if (finder.open) paint();
   };
   finder.addEventListener("toggle", paint); // only highlighted while the section is open
+  const menu = document.getElementById("menu"); // only visible on phones
+  menu.addEventListener("click", () => {
+    const open = document.getElementById("panel").classList.toggle("open");
+    menu.textContent = open ? "Close" : "Menu";
+    menu.setAttribute("aria-expanded", open);
+  });
   document.getElementById("resetView").addEventListener("click", () => controls.reset());
 
   const contourToggle = document.getElementById("contours");

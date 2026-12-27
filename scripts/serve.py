@@ -13,6 +13,10 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 PORT = 8020
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 64  # the default of 5 can refuse some of the page's files
+
+
 class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-cache")
@@ -22,6 +26,6 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"Open http://127.0.0.1:{PORT}  (Ctrl+C to stop)")
     try:
-        ThreadingHTTPServer(("127.0.0.1", PORT), partial(Handler, directory=WEB)).serve_forever()
+        Server(("127.0.0.1", PORT), partial(Handler, directory=WEB)).serve_forever()
     except KeyboardInterrupt:
         pass

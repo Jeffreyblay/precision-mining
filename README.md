@@ -10,6 +10,8 @@ You can inspect any point, trace where runoff goes, find ground that meets site 
 
 > **For exploration and screening only.** The results are estimates from 30 m elevation data. They are not a flood forecast, an engineering survey, or evidence that any site is legal, illegal, safe or suitable for mining.
 
+On a phone, the controls fold away behind a **Menu** button.
+
 ## Run it on your own computer
 
 You need Python 3 and an internet connection (Three.js loads from a CDN). The prepared map data is included, so there is nothing to install or build.

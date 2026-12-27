@@ -64,6 +64,7 @@ export function setupInspection({
   let samples = null;
   let hovered = null;
   let runoff = null; // cells the water passes through
+  let latest = "point"; // phones only have room for the latest result
 
   // These belong to the mesh, so height exaggeration moves them with the terrain.
   const ratio = Math.min(devicePixelRatio, 2);
@@ -164,6 +165,9 @@ export function setupInspection({
   }
 
   function update() {
+    const open = { point: picked, runoff, profile: samples };
+    if (!open[latest]) latest = Object.keys(open).find((key) => open[key]) ?? latest;
+    document.body.dataset.result = latest;
     $("hint").textContent =
       mode() === "profile" && ends.length === 1 ? "Now click the end point." : HINTS[mode()];
     refresh();
@@ -178,6 +182,7 @@ export function setupInspection({
   }
 
   function pick(point) {
+    latest = mode();
     if (mode() === "point") {
       picked = point;
     } else if (mode() === "runoff") {
@@ -200,10 +205,11 @@ export function setupInspection({
     pressed = event.isPrimary && event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
   });
   canvas.addEventListener("pointerup", (event) => {
-    if (!pressed || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4) return;
+    const slack = event.pointerType === "touch" ? 10 : 4; // fingers wobble
+    if (!pressed || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > slack) return;
     pressed = null;
     const pointer = new THREE.Vector2(
-      (event.clientX / innerWidth) * 2 - 1, 1 - (event.clientY / innerHeight) * 2,
+      (event.clientX / canvas.clientWidth) * 2 - 1, 1 - (event.clientY / canvas.clientHeight) * 2,
     );
     raycaster.setFromCamera(pointer, camera);
     const [hit] = raycaster.intersectObject(mesh, false);
@@ -234,5 +240,5 @@ export function setupInspection({
   addEventListener("resize", showProfile);
 
   update();
-  return { showWater, inspect: (point) => { picked = point; update(); } };
+  return { showWater, inspect: (point) => { picked = point; latest = "point"; update(); } };
 }
